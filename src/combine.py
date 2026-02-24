@@ -26,6 +26,7 @@ ALLOWED_CATEGORIES = set([
     "Music",
     "Progression",
     "MapMode-Movie",
+    "Relic",
 ])
 
 CHARACTERS = set([
@@ -127,6 +128,7 @@ else:
 def combine(in_folder, global_data):
     for root, folders, files in os.walk(in_folder):
         for file in files:
+            if file.rsplit(".", 1)[-1].lower() != "json": continue
             print("Parsing file", file, "") # "" for space at the end
             file_path = os.path.join(root, file)
             with open(file_path, encoding="utf-8") as f:

@@ -1,7 +1,11 @@
-from io import BufferedReader, BytesIO
+from io import BufferedReader
+import os
 import re
 import struct
 from typing import Any, List, Optional, Union
+
+USE_NEW_STRUCT_ENDER = True # True is stable, tested
+USE_DATATABLE_PARSER = os.environ.get("PARSE_DATATABLES", "False") == "True"
 
 INT_PACK_DICT = {1: 'B', 2: 'H', 4: 'I', 8: 'Q'}
 FLOAT_PACK_DICT = {4: 'f', 8: 'd'}
@@ -26,6 +30,7 @@ class UAssetSerializer:
         "DateTime",
         "Color",
         "Timespan",
+        "LinearColor"
     }
 
     SUPPORTED_ENUMS = {
@@ -379,9 +384,14 @@ class UAssetSerializer:
             # However, ScriptStruct is useful to know since it enforces the layout: fname, ref, data.
             script_source = self.read_fname()
             script_reference = self.read_obj_reference()
+            print(f"{script_source=} {script_reference=}")
             v = {}
             # range_ = 0 if script_source == "None" else 3 # Change?
-            range_ = 3
+            # range_ = 3
+            if script_source == "None" and script_reference.startswith("Object 0x0"):
+                range_ = 0
+            else:
+                range_ = 3
             for _ in range(range_): # TODO: The reason this is an array is cuz "None" should not be read. Or maybe it should and I have a different error
                 # After testing MKFormulaDataPtr with another item (Relics.uasset) I found that size was not 3 and it was 0 actually. Perhaps have to keep reading
                 # until size is fulfilled or until None is encountered, which is not possible in my scenario since there was no None.
@@ -392,18 +402,23 @@ class UAssetSerializer:
         elif element_name == "mPreReqStruct":
             value = self.read_struct_inner_element()
             return value
-        elif element_name == "DataTable" and False: # Removed cuz messing with other DataTables # Need to parse by name as explained above
-            table_super = self.read_fname()
-            table_unk1 = self.read_int(4)
-            items_count = self.read_int(4)
-            table = {}
-            for _ in range(items_count):
-                row_key = self.read_fname()
-                row_name, row_value = self.read_property_once()
-                table[row_key] = {row_name:row_value}
-                table_unk_extra = self.read_fname()
+        elif element_name == "DataTable":
+            # Moved inside so that it prevents others from running
+            if USE_DATATABLE_PARSER: # Removed cuz messing with other DataTables # Need to parse by name as explained above
+                table_super = self.read_fname()
+                table_unk1 = self.read_int(4)
+                items_count = self.read_int(4)
+                table = {}
+                for _ in range(items_count):
+                    row_key = self.read_fname()
+                    row_name, row_value = self.read_property_once()
+                    table[row_key] = {row_name:row_value}
+                    table_unk_extra = self.read_fname()
 
-            return table
+                return table
+        else: # TODO: try instead to use read_struct_element, perhaps 
+            print(f"Warning: Unknown element name {element_name} encountered.")
+            # return self.read_struct_element()
 
         return object_reference_index
 
@@ -435,14 +450,14 @@ class UAssetSerializer:
         UNK_Int2 = self.read_int(8)
 
         cur_tell = self.file_handle.tell()
-        print(f"{struct_size=} {struct_type=} (#{struct_dup_id}) {UNK_byte=} {UNK_Int1=} {UNK_Int2=}")
+        print(f"@{cur_tell:x}: {struct_size=} {struct_type=} (#{struct_dup_id}) {UNK_byte=} {UNK_Int1=} {UNK_Int2=}")
 
         if struct_type not in self.SUPPORTED_STRUCTS:
             print(f"Warning: Struct Type {struct_type} is not officially supported. Undefined behavior _may_ occur.")
 
         loop_data = []
         for _ in range(loop_count):
-            struct_data = self.read_struct_as_type(struct_type)
+            struct_data = self.read_struct_as_type(struct_type, struct_size)
             loop_data.append(struct_data)
 
         tell_diff = self.file_handle.tell() - cur_tell
@@ -452,7 +467,7 @@ class UAssetSerializer:
             return loop_data[0]
         return loop_data
 
-    def read_struct_as_type(self, struct_type: str):
+    def read_struct_as_type(self, struct_type: str, struct_size: int = -1):
         if struct_type == "DateTime":
             return self.read_datetime_struct_element()
         elif struct_type == "Color":
@@ -467,24 +482,44 @@ class UAssetSerializer:
         elif struct_type == "Timespan":
             return self.read_int(8, signed=False)
         else:
-            return self.read_struct_element()
+            return self.read_struct_element(struct_size=struct_size)
 
     def read_struct_inner_element(self):
         return self.read_struct_element(has_super = True)
 
-    def read_struct_element(self, has_super = False):
-        value = self.ChainDict() # Maybe not chain
-
-        is_struct_over = self.read_fname()
-        while is_struct_over != "None": # For Script Struct the struct was over but there was no None
+    def read_struct_element(self, has_super = False, struct_size: int = -1):
+        def get_struct_over():
+            struct_fname = self.read_fname() # TODO: Consider if to use `None` or to rely on size
+            if struct_fname == "None":  # For Script Struct the struct was over but there was no None
+                return True
             self.file_handle.seek(-8, 1) # Undo read
+
+            if struct_size == -1: # This is a hacky solution because I could not identify the right size, so I'm forcing early termination!
+                return False
+
+            if USE_NEW_STRUCT_ENDER == False:
+                cur_struct_size = self.file_handle.tell() - cur_tell
+                if cur_struct_size > struct_size:
+                    print(f"Warning: Struct size exceeded expected size! Expected {struct_size}, got {cur_struct_size}!")
+                    return True
+
+                if cur_struct_size == struct_size:
+                    return True
+
+            return False
+
+        value = self.ChainDict() # Maybe not chain
+        cur_tell = self.file_handle.tell()
+
+        is_struct_over = get_struct_over()
+        while not is_struct_over:
             if has_super:
                 script_source = self.read_fname()
                 script_reference = self.read_obj_reference()
+                
             n, v = self.read_property_once()
-            # TODO: Parsing the struct items should be here and not inside ObjectProperty # WRONG! It IS inside ObjProp
             value[n] = v
-            is_struct_over = self.read_fname()
+            is_struct_over = get_struct_over()
 
         return value
 

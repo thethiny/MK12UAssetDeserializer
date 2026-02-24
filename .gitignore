@@ -10,3 +10,7 @@ test_data
 automate.bat
 inventory_manager
 backups
+
+*.zip
+*.rar
+*_old_.*

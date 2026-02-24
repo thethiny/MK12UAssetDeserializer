@@ -38,7 +38,8 @@ if __name__ == "__main__":
 
     if not parse_only:
         if os.path.isdir(in_file):
-            files = [os.path.join(in_file, f) for f in os.listdir(in_file)]
+            # files = [os.path.join(in_file, f) for f in os.listdir(in_file)]
+            files = (os.path.join(root, f) for root, dirs, files in os.walk(in_file) for f in files if f.endswith(".uasset"))
         else:
             files = [in_file]
 
