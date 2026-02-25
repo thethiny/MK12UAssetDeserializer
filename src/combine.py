@@ -71,6 +71,8 @@ CHARACTERS = set([
     "Ghostface",
     "T1000",
     "Conan",
+    # Extra
+    "Floyd",
     # Leaked DLC
     "Jade",
     "CassieCage",
@@ -101,6 +103,7 @@ KAMEOS = set([a + "KAM" for a in [
     "JanetCage",
     "Mavado",
     "Ferra",
+    "MadamBo",
     # Extra
     "Floyd",
     "Onyx",
