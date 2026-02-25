@@ -2,6 +2,7 @@ __pycache__
 automate_*/
 .vscode
 *.json
+*.txt
 
 
 processed

@@ -29,6 +29,7 @@ def extract_and_process_uasset(file_path: str, dump_raw: bool = False, dump_pars
         
     print(f"file {file_path} done processing!")
 
+
 if __name__ == "__main__":
     parsed_save_folder = os.path.join("processed", "parsed")
     extract_folder = os.path.join("processed", "extracted")
@@ -63,13 +64,14 @@ if __name__ == "__main__":
 
     global_data = combine(parsed_save_folder, {"OtherCategories": {}})
     global_data = postprocess_dict(global_data)
+    currency_data = global_data.pop("CurrencyData") # Pop Before Save
 
     out_folder = "unlocker_data"
     os.makedirs(out_folder, exist_ok=True)
     out_file = os.path.basename(in_file.replace("\\", "/").rstrip("/"))
-    currency_data = global_data.pop("Consumable")
+    
     with open(os.path.join(out_folder, f"data.json"), "w+", encoding="utf-8",) as f:
         json.dump(global_data, f, ensure_ascii=False, indent=4)
+        
     with open(os.path.join(out_folder, f"currency.json"), "w+", encoding="utf-8",) as f:
-        json.dump(currency_data["Shared"], f, ensure_ascii=False, indent=4)
-        # TODO: Update to include non currency such as progression and stuff
+        json.dump(currency_data, f, ensure_ascii=False, indent=4)
