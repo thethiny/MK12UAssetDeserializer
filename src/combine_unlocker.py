@@ -153,8 +153,8 @@ RARITIES = {
 }
 
 XP_MAP_TABLE = {
-    "Profile": {"max": 6263000, "key": "Profile"},
-    "MapMode": {"max": 58000, "key": "Invasions"},
+    "Profile": {"max": 6263000, "level": 500, "key": "Profile"},
+    "MapMode": {"max": 5800, "level": 30, "key": "Invasions"},
     "Default": {"max": 999999999, "key": "Experience"},
     "Character": {"max": 315000, "level": 35, "key": "Char"},
     "CharacterDLC": {"max": 105000, "level": 20, "key": "Char"},
