@@ -241,23 +241,31 @@ class UAssetSerializer:
     def read_enum_property(self, from_array = False):
         if from_array:
             return self.read_fname()
-        enum_class_id = self.read_property_size()
+        enum_size = self.read_property_size() # Was read as the class id, but it's the size of the value fname (8)
         enum_class = self.read_fname()
-        enum_value_id = self.read_int(1)
+        has_guid = self.read_int(1) # Was read as the value id, but it's the property guid flag (0)
+        if has_guid:
+            _ = self.file_handle.read(16)
         enum_value = self.read_fname()
+        return {"class": enum_class, "value": enum_value}
 
-        enum_dict = {enum_class_id: enum_class, enum_value_id: enum_value}
-        if len(enum_dict) < 2:
-            raise Exception(f"Error: Both enum class and enum value had the same type!")
+        # enum_class_id = self.read_property_size()
+        # enum_class = self.read_fname()
+        # enum_value_id = self.read_int(1)
+        # enum_value = self.read_fname()
 
-        ret_dict = {}
-        for enum_type, enum_val in enum_dict.items():
-            enum_key = self.SUPPORTED_ENUMS.get(enum_type)
-            if enum_key is None:
-                print(f"Warning: Unsupported enum key type {enum_type}")
-            ret_dict[enum_key] = enum_val
+        # enum_dict = {enum_class_id: enum_class, enum_value_id: enum_value}
+        # if len(enum_dict) < 2:
+        #     raise Exception(f"Error: Both enum class and enum value had the same type!")
 
-        return ret_dict
+        # ret_dict = {}
+        # for enum_type, enum_val in enum_dict.items():
+        #     enum_key = self.SUPPORTED_ENUMS.get(enum_type)
+        #     if enum_key is None:
+        #         print(f"Warning: Unsupported enum key type {enum_type}")
+        #     ret_dict[enum_key] = enum_val
+
+        # return ret_dict
 
         ret_dict = {}
         # 8 means class. 0 means enum value. 16 means type? 31 means template?
