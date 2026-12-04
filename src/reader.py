@@ -176,6 +176,11 @@ class UAssetSerializer:
             ret_str += s
         return ret_str
 
+    def read_property_size(self):
+        size = self.read_int(4)
+        dup_id = self.read_int(4) # Duplicate id for duplicate strings
+        return size
+
     def read_property_once(self, loop_count = 1):
         property_name = self.read_fname()
         if property_name == "None":
@@ -194,7 +199,7 @@ class UAssetSerializer:
     def read_bool_property(self, from_array = False):
         if from_array:
             return self.read_int(1) == 1
-        size = self.read_int(8)
+        size = self.read_property_size()
         value = self.read_int(1)
         _ = self.file_handle.read(1)
         return value == 1
@@ -205,7 +210,7 @@ class UAssetSerializer:
             if byte_type == "None":
                 return self.read_int(1)
             return self.read_fname()
-        size = self.read_int(8) # idk if this is size or object counts since a byte is one bye lol
+        size = self.read_property_size() # idk if this is size or object counts since a byte is one bye lol # Update it is property size
         byte_type = self.read_fname()
         _ = self.file_handle.read(1)
         # value = self.read_int(size) # Either once of size `size` or size entries of fname of size 1 each, or completely different. Idk for now. Maybe if it's NONE then you read 1 byte, but if it's not None then you read 8 bytes and that is subtype.
@@ -220,7 +225,7 @@ class UAssetSerializer:
         if from_array:
             value = self.read_int(infered_sized, signed=signed)
             return value
-        size = self.read_int(8)
+        size = self.read_property_size()
         if size != infered_sized:
             print(f"Warning: Int Size was {size} but name indicated a size of {infered_sized}")
         _ = self.file_handle.read(1)
@@ -228,7 +233,7 @@ class UAssetSerializer:
         return value
 
     def read_float_property(self):
-        size = self.read_int(8)
+        size = self.read_property_size()
         _ = self.file_handle.read(1)
         value = self.read_float(size)
         return value
@@ -236,7 +241,7 @@ class UAssetSerializer:
     def read_enum_property(self, from_array = False):
         if from_array:
             return self.read_fname()
-        enum_class_id = self.read_int(8)
+        enum_class_id = self.read_property_size()
         enum_class = self.read_fname()
         enum_value_id = self.read_int(1)
         enum_value = self.read_fname()
@@ -286,7 +291,7 @@ class UAssetSerializer:
         # The way I understand it, arrays hold different variables of the same type
         # therefore you declare the type in the array itself and all children no longer need size and type
         # which in turn changes the behavior of reading non atomic types. Enums lose the class and Structs lose the size and declaration... etc
-        array_size = self.read_int(8)
+        array_size = self.read_property_size()
         array_type = self.read_fname() # TODO: I don't think this and the line below are array stuff, I think they're ObjectProperty stuff, that's why each element I have to cancel out the "from_array" stuff
         _ = self.file_handle.read(1) # Maybe LARGE flag? 0 -> 4, 1 -> 8?
         cur_tell = self.file_handle.tell()
@@ -308,7 +313,7 @@ class UAssetSerializer:
 
     def read_string_property(self, from_array = False):
         if not from_array:
-            object_size = self.read_int(8)
+            object_size = self.read_property_size()
             _ = self.read_int(1)
         size = self.read_int(4)
         string = self.read_string(size)
@@ -317,12 +322,12 @@ class UAssetSerializer:
     def read_name_property(self, from_array = False):
         if from_array:
             return self.read_fname()
-        size = self.read_int(8)
+        size = self.read_property_size()
         _ = self.file_handle.read(1)
         return self.read_fname()
 
     def read_text_property(self):
-        size = self.read_int(8)
+        size = self.read_property_size()
         unk = self.read_int(2)
         unk2 = self.read_int(4)
 
@@ -338,7 +343,7 @@ class UAssetSerializer:
 
     def read_soft_object_property(self, from_array = False):
         if not from_array:
-            size = self.read_int(8)
+            size = self.read_property_size()
             _ = self.file_handle.read(1)
         property_path = self.read_fname()
         # property_path = [self.read_int(4), self.read_int(4)]
@@ -349,7 +354,7 @@ class UAssetSerializer:
         if from_array:
             return self.read_obj_reference()
 
-        object_size = self.read_int(8)
+        object_size = self.read_property_size()
         _ = self.file_handle.read(1) # TODO: Maybe items count... idk? NO! This exists in obj prop and soft obj prop so probably flag # Padding
 
         object_reference_index = self.read_obj_reference()
@@ -538,7 +543,7 @@ class UAssetSerializer:
 
     def read_map_property(self, from_array = False):
         # key = self.read_fname() # Key is not always fname
-        map_size = self.read_int(8)
+        map_size = self.read_property_size()
         key_type = self.read_fname()
         value_type = self.read_fname()
         _ = self.read_int(1)
@@ -566,7 +571,7 @@ class UAssetSerializer:
 
     def read_fieldpath_property(self, from_array = False):
         if not from_array:
-            size = self.read_int(8)
+            size = self.read_property_size()
             _ = self.read_int(1)
 
         paths = []
