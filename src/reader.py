@@ -232,7 +232,9 @@ class UAssetSerializer:
         value = self.read_int(size, signed=signed) # When unsigned most of the time it's a bitmap
         return value
 
-    def read_float_property(self):
+    def read_float_property(self, from_array = False):
+        if from_array:
+            return self.read_float(4)
         size = self.read_property_size()
         _ = self.file_handle.read(1)
         value = self.read_float(size)
@@ -610,7 +612,7 @@ class UAssetSerializer:
             size_ = int(size_ or 32) // 8
             value = self.read_int_property(signed=signed, infered_sized=size_, from_array=from_array)
         elif value_type == "FloatProperty":
-            value = self.read_float_property()
+            value = self.read_float_property(from_array)
         elif value_type == "ArrayProperty":
             value = self.read_array_property()
         elif value_type == "NameProperty":
