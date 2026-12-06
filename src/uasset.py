@@ -388,7 +388,13 @@ class UAsset:
         return self.file_handle.read(size, *args, **kwargs)
 
     def fname_to_name(self, fname):
-        return self.name_table[fname]
+        # return self.name_table[fname]
+        # Use proper FName in UE format
+        name = self.name_table[fname & 0xFFFFFFFF]
+        name_suffix = fname >> 32
+        if name_suffix:
+            name += f"_{name_suffix-1}"
+        return name
 
 
 if __name__ == "__main__":
