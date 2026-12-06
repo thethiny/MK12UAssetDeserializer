@@ -116,7 +116,7 @@ class UAssetSerializer:
         return self.file_handle.tell()
 
     def deserialize(self,):
-        return self.read_property_once()
+        return self.read_property_once(from_root = True)
 
     def number_to_fname(self, number, suffix = 0):
         name = self.nametable[number]
@@ -178,18 +178,33 @@ class UAssetSerializer:
 
     def read_property_size(self):
         size = self.read_int(4)
-        dup_id = self.read_int(4) # Duplicate id for duplicate strings
+        dup_id = self.read_int(4) # Duplicate id for duplicate Names
         return size
 
-    def read_property_once(self, loop_count = 1):
+    def read_property_once(self, loop_count = 1, from_root = False):
         property_name = self.read_fname()
         if property_name == "None":
-            property_reference = self.read_int(4)
-            if property_reference != 0:
-                print (f"Warning: Encountered Unknown Property `None` with size {property_reference} not 0! Undefined Behavior! Expect Crashes!")
-                self.file_handle.seek(-4 -8, 1)
-                # This is very new! I have no idea what this breaks!
-            return "", None # Sometimes ObjectProperty has None (0x8), SomeClass (0x4) after it and idk why or when
+            if from_root:
+                # The export's properties end once we reach this `None`.
+                # Most exports have 4 byte flag after them.
+                # `Default__` exports end here, example, `Default__Taco_Tower_C`
+                # Anything after that is not properties and reading it gets stuck in an infinite `None` loop in the next else.
+                if self.file_size - self._tell >= 4:
+                    has_guid = self.read_int(4)
+                raw_size = self.file_size - self._tell
+                self.file_handle.read(raw_size)
+                if raw_size:
+                    return "__raw", f"{raw_size} bytes not parsed" # TODO: Parse this raw
+                return "", None
+            else:
+                # After careful testing, None should NEVER be reached outside of root.
+                raise NotImplementedError("If you reached this, please send me the file as this is now impossible!")
+                property_reference = self.read_int(4)
+                if property_reference != 0:
+                    print (f"Warning: Encountered Unknown Property `None` with size {property_reference} not 0! Undefined Behavior! Expect Crashes!")
+                    self.file_handle.seek(-4 -8, 1) # Fix above to prevent infinite loop here
+                    # This is very new! I have no idea what this breaks!
+                return "", None # Sometimes ObjectProperty has None (0x8), SomeClass (0x4) after it and idk why or when
         property_type = self.read_fname()
         # print(f"{property_name=} | {property_type}")
         property_value = self.read_data_as_type(property_type, property_name, loop_count)
@@ -390,7 +405,9 @@ class UAssetSerializer:
             k, v = self.read_property_once() # Maybe wrong? Should be class I believe
             return {k:v}
         elif element_name == "ScriptStruct":
-            # TODO: This method is wrong. It's not the element_name that decides since this points to an Object with a known definition.
+            # Handling the ScriptStruct is no longer done here, instead, it's done in read_struct_element
+            return object_reference_index
+            # TODO(Stale - updated but untested): This method is wrong. It's not the element_name that decides since this points to an Object with a known definition.
             # An example here is Object of type `MKFormulaDataPtr` is of name ScriptStruct but in the SDK is a subclass of `UFormulaData`
             # Therefore MKFormulaDataPtr becomes UFormulaData, but it is a subclass so it's impossible to find it by name, instead we have to
             # Search manually. So instead of supporting the `element_name` we should support the class manually since it can't be automated
@@ -497,12 +514,12 @@ class UAssetSerializer:
         elif struct_type == "Timespan":
             return self.read_int(8, signed=False)
         else:
-            return self.read_struct_element(struct_size=struct_size)
+            return self.read_struct_element(struct_size=struct_size, struct_type=struct_type)
 
     def read_struct_inner_element(self):
         return self.read_struct_element(has_super = True)
 
-    def read_struct_element(self, has_super = False, struct_size: int = -1):
+    def read_struct_element(self, has_super = False, struct_size: int = -1, struct_type: str = ""):
         def get_struct_over():
             struct_fname = self.read_fname() # TODO: Consider if to use `None` or to rely on size
             if struct_fname == "None":  # For Script Struct the struct was over but there was no None
@@ -535,6 +552,17 @@ class UAssetSerializer:
             n, v = self.read_property_once()
             value[n] = v
             is_struct_over = get_struct_over()
+
+        # MK *Ptr structs like MKFormulaDataPtr and MK12CharacterItemConstPtr for example
+        # point to a ScriptStruct. They have the struct's `None` then the reference again as int32
+        # When it's not null, it has the struct's own properties and ANOTHER `None`
+        # This is why sometimes there were 2 Nones and sometimes it did not match.
+        # You have to look into the struct being MK or non MK
+        # A null ScriptStruct entry is often left out, so the struct name decides and not the entry
+        if not has_super and (struct_type.endswith("Ptr") or "ScriptStruct" in value):
+            script_reference = self.read_int(4, signed=True)
+            script_data = self.read_struct_element(struct_size=struct_size) if script_reference != 0 else {}
+            dict.__setitem__(value, "ScriptStruct", script_data) # Replaces the reference, ChainDict would make a list
 
         return value
 
