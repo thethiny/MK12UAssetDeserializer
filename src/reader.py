@@ -30,7 +30,11 @@ class UAssetSerializer:
         "DateTime",
         "Color",
         "Timespan",
-        "LinearColor"
+        "LinearColor",
+        "Guid",
+        "IntPoint",
+        "PerPlatformFloat",
+        "SkeletalMeshSamplingLODBuiltData"
     }
 
     SUPPORTED_ENUMS = {
@@ -513,6 +517,17 @@ class UAssetSerializer:
             return colors
         elif struct_type == "Timespan":
             return self.read_int(8, signed=False)
+        elif struct_type == "Guid":
+            return "".join(f"{self.read_int(4):0>8X}" for _ in range(4))
+        elif struct_type == "IntPoint":
+            return [self.read_int(4, signed=True), self.read_int(4, signed=True)]
+        elif struct_type == "PerPlatformFloat":
+            long_bool = self.read_int(4) # A bool stored as 4 bytes
+            return self.read_float(4)
+        elif struct_type == "SkeletalMeshSamplingLODBuiltData": # Weighted random picker: probabilities, aliases, total weight
+            probs = [self.read_float(4) for _ in range(self.read_int(4))]
+            aliases = [self.read_int(4, signed=True) for _ in range(self.read_int(4))]
+            return {"Prob": probs, "Alias": aliases, "TotalWeight": self.read_float(4)}
         else:
             return self.read_struct_element(struct_size=struct_size, struct_type=struct_type)
 
