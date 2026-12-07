@@ -344,7 +344,7 @@ class UAssetSerializer:
         if not from_array:
             object_size = self.read_property_size()
             _ = self.read_int(1)
-        size = self.read_int(4)
+        size = self.read_int(4, signed=True) # Like coalesced, < 0 means UTF-16
         string = self.read_string(size)
         return string
 
@@ -652,6 +652,29 @@ class UAssetSerializer:
             raise ValueError(f"Error: Expected map of size {map_size} but got size {tell_diff}")
         return map_elements
 
+    def read_set_property(self, from_array = False):
+        # Same layout as a map but each element is only a key
+        set_size = self.read_property_size()
+        inner_type = self.read_fname()
+        _ = self.read_int(1)
+
+        cur_tell = self.file_handle.tell()
+        removed_count = self.read_int(4)
+        if removed_count:
+            raise NotImplementedError(f"Reached an unsupported behavior where a set has {removed_count} removed elements.")
+        elements_count = self.read_int(4)
+        set_elements = []
+        for _ in range(elements_count):
+            if inner_type == "StructProperty": # Like maps, no header
+                set_element = self.read_struct_element()
+            else:
+                set_element = self.read_data_as_type(inner_type, from_array=True)
+            set_elements.append(set_element)
+        tell_diff = self.file_handle.tell() - cur_tell
+        if tell_diff != set_size:
+            raise ValueError(f"Error: Expected set of size {set_size} but got size {tell_diff}")
+        return set_elements
+
     def read_fieldpath_property(self, from_array = False):
         if not from_array:
             size = self.read_property_size()
@@ -698,6 +721,8 @@ class UAssetSerializer:
             value = self.read_string_property(from_array)
         elif value_type == "MapProperty":
             value = self.read_map_property(from_array)
+        elif value_type == "SetProperty":
+            value = self.read_set_property(from_array)
         elif value_type == "FieldPathProperty":
             value = self.read_fieldpath_property(from_array)
         elif value_type == "None":
