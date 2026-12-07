@@ -9,7 +9,10 @@ player_module_re = re.compile(r"(F|B)G_([A-Za-z]+|T1000)(_.+)+")
 character_skin_re = re.compile(r"([A-Za-z]+|T1000)_Skin(\d+)(.*)")
 taunt_re = re.compile(r"([A-Za-z]+|T1000)_([A-Za-z]+)(\d+)")
 
-ALLOWED_CATEGORIES = set([
+LOOKUP_PREFER_INTERNAL = True
+COMMON_KEY = "Shared"
+
+ITEM_CATEGORIES = set([
     "Fatality",
     "Brutality",
     # "DeepDish", # Animality - If commented it's counted as Fatality
@@ -26,10 +29,22 @@ ALLOWED_CATEGORIES = set([
     "Music",
     "Progression",
     "MapMode-Movie",
-    "Relic",
 ])
 
-CHARACTERS = set([
+MAPMODE_CATEGORIES = set([
+    "Relic",
+    "Augment-Aspect",
+    # "Augment", # Only 1 item, probably not good!
+    "Krafting-Ingredient",
+    "Passive-Bonus",
+    "Single-Use",
+    "Talisman",
+    "MapMode-Usable",
+])
+
+ALLOWED_CATEGORIES = ITEM_CATEGORIES | MAPMODE_CATEGORIES
+
+BASE_CHARACTERS = set([
     "Ashrah",
     "Baraka",
     "Geras",
@@ -56,6 +71,9 @@ CHARACTERS = set([
     "Smoke",
     "SubZero",
     "Tanya",
+])
+
+DLC_CHARACTERS = set([
     # DLC
     "OmniMan",
     "QuanChi",
@@ -80,7 +98,9 @@ CHARACTERS = set([
     "JacquiBriggs",
 ])
 
-KAMEOS = set([a + "KAM" for a in [
+CHARACTERS = BASE_CHARACTERS | DLC_CHARACTERS
+
+BASE_KAMEOS = set([
     "Darrius",
     "Sareena",
     "Cyrax",
@@ -96,6 +116,9 @@ KAMEOS = set([a + "KAM" for a in [
     "Shujinko",
     "Motaro",
     "Goro",
+])
+
+DLC_KAMEOS = set([
     # DLC
     "Tremor",
     "Khameleon",
@@ -109,7 +132,9 @@ KAMEOS = set([a + "KAM" for a in [
     "Onyx",
     # Leaked DLC
     "KungJin",
-]])
+])
+
+KAMEOS = set([a + "KAM" for a in BASE_KAMEOS] + [a + "KAM" for a in DLC_KAMEOS])
 
 RARITIES = {
     "None": "Default",
@@ -148,6 +173,7 @@ def combine(in_folder, global_data):
                     print(f"Warning: {item_id} in {file} is not an inventory item! Skipping...")
                     continue
                 translation_source, translation_id, translation_default = item_dict.get("Title") or [None, None, None]
+                description_source, description_id, description_default = item_dict.get("Description") or [None, None, None]
                 requirement_trans_source, requirement_trans_id, requirement_trans_default = item_dict.get("UnlockRequirement") or [None, None, None]
                 alt_requirements = item_dict.get("ReferencerContexts", [])
                 rarity = item_dict.get("Rarity", {}).get("value", "")
@@ -160,8 +186,9 @@ def combine(in_folder, global_data):
                 bundled_items = [item["RowName"] for item in bundled_items]
 
                 categorized_dict = global_data["OtherCategories"] # Fallback
-                tags = set(item_dict.get("Tags", []))
-                tags |= set(item_dict.get("InternalTags", []))
+                outer_tags = set(item_dict.get("Tags", []))
+                internal_tags = set(item_dict.get("InternalTags", []))
+                tags = outer_tags | internal_tags
                 character = item_dict.get("Character", {}).get("RowName")
 
                 if item_id in CHARACTERS | KAMEOS:
@@ -192,7 +219,8 @@ def combine(in_folder, global_data):
                 found_type = None
                 type_dict = {}
                 category = None
-                for tag in tags:
+                tag_list = list(outer_tags) + list(internal_tags) if LOOKUP_PREFER_INTERNAL else tags # This allows internal tags to override external tags
+                for tag in tag_list:
                     character_match = character_stuff_re.match(tag) # Prevent set re-ordering
                     if character_match:
                         category = character_match.group(1)
@@ -209,7 +237,7 @@ def combine(in_folder, global_data):
                         if character: # Character stuff or seasonal
                             category = character
                         else:
-                            category = "Shared"
+                            category = COMMON_KEY
                         categorized_dict = type_dict.setdefault(category, {})
                         found_type = tag
                         # break # Allow to be overridden by character tag
@@ -271,6 +299,13 @@ def combine(in_folder, global_data):
                     "origin": file.split("_", 1)[-1].rsplit("_", 1)[0],
                     "asset": asset,
                 }
+
+                if any([description_source, description_id, description_default]):
+                    object["description"] = {
+                        "localizationSource": description_source,
+                        "localizationId": description_id,
+                        "default": description_default
+                    }
 
                 if found_type == "Gear":
                     found = gear_parse_re.match(item_id)
