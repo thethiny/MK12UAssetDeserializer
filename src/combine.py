@@ -191,10 +191,11 @@ def combine(in_folder, global_data):
 
                 found_type = None
                 type_dict = {}
+                category = None
                 for tag in tags:
-                    category = character_stuff_re.match(tag)
-                    if category:
-                        category = category.group(1)
+                    character_match = character_stuff_re.match(tag) # Prevent set re-ordering
+                    if character_match:
+                        category = character_match.group(1)
                         type_dict = global_data.setdefault(category, {})
                         if not character:
                             print(f"Warning! Character Subtag {category} with no Character!")

@@ -236,11 +236,12 @@ def combine(in_folder, global_data):
                 found_type = None
                 group = None
                 type_dict = {}
+                category = None
                 tag_list = list(outer_tags) + list(internal_tags) if LOOKUP_PREFER_INTERNAL else tags # This allows internal tags to override external tags
                 for tag in tag_list:
-                    category = character_stuff_re.match(tag)
-                    if category:
-                        category = category.group(1)
+                    character_match = character_stuff_re.match(tag)
+                    if character_match:
+                        category = character_match.group(1)
                         type_dict = global_data.setdefault(category, {})
                         if not character:
                             print(f"Warning! Character Subtag {category} with no Character!")
