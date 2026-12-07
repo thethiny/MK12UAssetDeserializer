@@ -8,6 +8,14 @@ from test.pythoninfo import dump_info
 _T = TypeVar("_T")
 
 
+def fname_from_table(name_table, fname):
+    name = name_table[fname & 0xFFFFFFFF]
+    name_suffix = fname >> 32
+    if name_suffix:
+        name += f"_{name_suffix-1}"
+    return name
+
+
 class Struct:
     SIZE_FORMATS = {
         1: "B",
@@ -126,7 +134,7 @@ class ExportTableEntry(StructSpawn):
         size = self["ObjectSize"]
 
         _name = self["ObjectName"]
-        name = name_table[_name]
+        name = fname_from_table(name_table, _name)
         class_ = self["ObjectFlags"] # Change later
 
         unk1 = ImportObjectIndex(self["OuterIndex"], name_table)
@@ -191,19 +199,34 @@ class ImportTableEntry(StructSpawn):
         return s
 
 
+class UnkTableArc(StructSpawn):
+    params = [
+        ("FromExportBundleIndex", 4),
+        ("ToExportBundleIndex", 4),
+    ]
+
+    def __str__(self):
+        s = f"{self['FromExportBundleIndex']} -> {self['ToExportBundleIndex']}"
+        return s
+
+
 class UnkTableEntry(StructSpawn):
     params = [
-        ("UnknownHash", 8),
-        ("NameIndex", 8),
-        ("UNK", 4),
+        ("ImportedPackageId", 8),
+        ("ArcCount", 4),
     ]
-    
-    def __str__(self, name_table: List[str]):
-        hash_ = self["UnknownHash"]
-        name = name_table[self["NameIndex"]]
-        unk = self["UNK"]
-        
-        s = f"Import {hash_:0>16X} for Object {name} with {unk=:X}"
+
+    def read(self):
+        super().read()
+        self.arcs = [UnkTableArc(self.file_handle).read() for _ in range(self["ArcCount"])]
+
+        return self
+
+    def __str__(self, name_table: List[str] = []):
+        package_id = self["ImportedPackageId"]
+        arcs = ", ".join(str(arc) for arc in self.arcs)
+
+        s = f"Import {package_id:0>16X} with Arcs [{arcs}]"
         return s
 
 
@@ -350,10 +373,9 @@ class UAsset:
     def read_unk_table(self):
         size = self.header["UnkTableSize"]
         loc = self.header["UnkTableOffset"]
-        while self.file_handle.tell() - loc < size: # BP_Baraka_Skin001_A_Char has a 2nd list after the 1st and since I did not find a way to read them I will read until file size is done
-            imports_count = int.from_bytes(self.read(4), "little")
-            for _ in range(imports_count):
-                yield UnkTableEntry(self.file_handle).read()
+        imports_count = int.from_bytes(self.read(4), "little")
+        for _ in range(imports_count):
+            yield UnkTableEntry(self.file_handle).read()
         assert self.file_handle.tell() - loc == size # Make sure I read correctly
 
         if self.dump_raw_flag:
@@ -391,11 +413,7 @@ class UAsset:
     def fname_to_name(self, fname):
         # return self.name_table[fname]
         # Use proper FName in UE format
-        name = self.name_table[fname & 0xFFFFFFFF]
-        name_suffix = fname >> 32
-        if name_suffix:
-            name += f"_{name_suffix-1}"
-        return name
+        return fname_from_table(self.name_table, fname)
 
 
 if __name__ == "__main__":

@@ -42,6 +42,10 @@ class UAssetSerializer:
         8: "class",
     }
 
+    MAP_STRUCT_TYPES = { # Map tags don't name their structs. k,v comes from the SDK
+        "UserParameterRedirects": ("NiagaraVariable", "NiagaraVariable"),
+    }
+
     _SUPPORTED_READ_MODES = Union[BufferedReader, bytes]
 
     INT_PROPERTY_RE = re.compile(r"(U)?Int(\d*)Property")
@@ -330,6 +334,8 @@ class UAssetSerializer:
             #     array_struct_name = self.read_fname() # Assert same name as previous fname
             #     array_type = self.read_fname() # Should be the same as the caller, unsure if inside loop or outside
             values = self.read_data_as_type(array_type, loop_count=elements_count, from_array=True)
+        elif array_type == "ByteProperty" and array_size == 4 + elements_count: # uint8 array, an enum holds 1 FName per element
+            values = self.file_handle.read(elements_count).hex()
         else:
             for _ in range(elements_count):
                 # Read data
@@ -552,6 +558,22 @@ class UAssetSerializer:
             probs = [self.read_float(4) for _ in range(self.read_int(4))]
             aliases = [self.read_int(4, signed=True) for _ in range(self.read_int(4))]
             return {"Prob": probs, "Alias": aliases, "TotalWeight": self.read_float(4)}
+        elif struct_type == "CompressedFloatTrackData":
+            track_format = self.read_int(1)
+            keys = self.read_bulk_array(4)
+            return {"Format": track_format, "Keys": list(struct.unpack(f"<{len(keys) // 4}i", keys)), "DataBuffer": self.read_bulk_array(1).hex()}
+        elif struct_type == "ColorMaterialInput":
+            value = self.read_expression_input()
+            value["UseConstant"] = self.read_int(4) == 1
+            value["Constant"] = self.read_color_struct_element()
+            return value
+        elif struct_type in ("NiagaraVariableBase", "NiagaraVariable", "NiagaraVariableWithOffset"):
+            value = {"Name": self.read_fname(), "TypeDef": self.read_struct_element()}
+            if struct_type == "NiagaraVariable":
+                value["VarData"] = self.file_handle.read(self.read_int(4)).hex()
+            elif struct_type == "NiagaraVariableWithOffset":
+                value["Offset"] = self.read_int(4, signed=True)
+            return value
         else:
             return self.read_struct_element(struct_size=struct_size, struct_type=struct_type)
 
@@ -625,8 +647,22 @@ class UAssetSerializer:
         value = f"#{color:0>6x}{alpha:0>2x}"
         return value
 
-    def read_map_property(self, from_array = False):
+    def read_bulk_array(self, element_size):
+        serialized_size = self.read_int(4)
+        if serialized_size != element_size:
+            raise NotImplementedError(f"Reached an unsupported behavior where a bulk array has elements of size {serialized_size} instead of {element_size}.")
+        return self.file_handle.read(self.read_int(4) * element_size)
+
+    def read_expression_input(self): # Cooked, so no Expression reference
+        value = {"OutputIndex": self.read_int(4, signed=True), "InputName": self.read_fname()}
+        for mask in ("Mask", "MaskR", "MaskG", "MaskB", "MaskA"):
+            value[mask] = self.read_int(4, signed=True)
+        value["ExpressionName"] = self.read_fname()
+        return value
+
+    def read_map_property(self, element_name = "", from_array = False):
         # key = self.read_fname() # Key is not always fname
+        key_struct, value_struct = self.MAP_STRUCT_TYPES.get(element_name, ("", ""))
         map_size = self.read_property_size()
         key_type = self.read_fname()
         value_type = self.read_fname()
@@ -635,21 +671,26 @@ class UAssetSerializer:
         cur_tell = self.file_handle.tell()
         unk = self.read_int(4)
         elements_count = self.read_int(4)
-        map_elements = {}
+        map_elements = [] if key_type == "StructProperty" else {}
         for idx in range(elements_count):
             # map_key = self.read_fname()
             # During map mode they work the same as from_array
             if key_type == "StructProperty":
-                raise NotImplementedError("Reached an unsupported behavior where a struct is used as a map key.")
+                if not key_struct:
+                    raise NotImplementedError("Reached an unsupported behavior where a struct is used as a map key.")
+                map_key = self.read_struct_as_type(key_struct)
             # TODO: Store it the way Unreal does as list of pairs.
             # eg: when the key is a struct, make it a dict with key and value as key names [{"key": {...}, "value": ...}, ...].
             else:
                 map_key = self.read_data_as_type(key_type, from_array=True)
             if value_type == "StructProperty":
-                map_value = self.read_struct_element()
+                map_value = self.read_struct_as_type(value_struct) if value_struct else self.read_struct_element()
             else:
                 map_value = self.read_data_as_type(value_type, map_key, from_array=True) # TODO: Is `idx` needed here?
-            map_elements[map_key] = map_value
+            if key_type == "StructProperty":
+                map_elements.append({"key": map_key, "value": map_value})
+            else:
+                map_elements[map_key] = map_value
             # try:
             #     n = self.read_fname()
             #     if n != "None":
@@ -730,7 +771,7 @@ class UAssetSerializer:
         elif value_type == "StrProperty":
             value = self.read_string_property(from_array)
         elif value_type == "MapProperty":
-            value = self.read_map_property(from_array)
+            value = self.read_map_property(element_name, from_array)
         elif value_type == "SetProperty":
             value = self.read_set_property(from_array)
         elif value_type == "FieldPathProperty":
