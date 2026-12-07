@@ -144,6 +144,9 @@ def combine(in_folder, global_data):
                     raise Exception(f"Couldn't determine data type!")
 
             for item_id, item_dict in data.items():
+                if not isinstance(item_dict.get("Character", {}), dict):
+                    print(f"Warning: {item_id} in {file} is not an inventory item! Skipping...")
+                    continue
                 translation_source, translation_id, translation_default = item_dict.get("Title") or [None, None, None]
                 requirement_trans_source, requirement_trans_id, requirement_trans_default = item_dict.get("UnlockRequirement") or [None, None, None]
                 alt_requirements = item_dict.get("ReferencerContexts", [])
