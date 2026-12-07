@@ -154,7 +154,7 @@ class UAssetSerializer:
 
     def read_int(self, size, endianness='le', signed = False):
         endianness = endianness.lower()
-        endianness = '<' if "le" else '>'
+        endianness = '<' if endianness == "le" else '>'
         b_size = INT_PACK_DICT.get(size, '')
         format_str = endianness + (b_size.lower() if signed else b_size)
         data = self.file_handle.read(size)
