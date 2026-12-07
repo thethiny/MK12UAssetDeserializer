@@ -355,20 +355,41 @@ class UAssetSerializer:
         _ = self.file_handle.read(1)
         return self.read_fname()
 
-    def read_text_property(self):
-        size = self.read_property_size()
-        unk = self.read_int(2)
-        unk2 = self.read_int(4)
+    def read_text_property(self, from_array = False):
+        if not from_array:
+            size = self.read_property_size()
+            _ = self.file_handle.read(1)
+        text_flags = self.read_int(4)
+        history_type = self.read_int(1, signed=True)
 
-        if unk2 == 0xFF000000:
-            unk3 = self.read_int(4)
+        if history_type == -1: # No history, unk2 == 0xFF000000
+            has_string = self.read_int(4)
+            if has_string:
+                return [self.read_string()]
             return []
 
-        strings = []
-        for _ in range(3):
-            string = self.read_string()
-            strings.append(string)
-        return strings
+        if history_type == 0: # Namespace, key, source string
+            strings = []
+            for _ in range(3):
+                string = self.read_string()
+                strings.append(string)
+            return strings
+
+        raise NotImplementedError(f"Text history type {history_type} is Not Implemented!")
+
+        # size = self.read_property_size()
+        # unk = self.read_int(2)
+        # unk2 = self.read_int(4)
+
+        # if unk2 == 0xFF000000:
+        #     unk3 = self.read_int(4)
+        #     return []
+
+        # strings = []
+        # for _ in range(3):
+        #     string = self.read_string()
+        #     strings.append(string)
+        # return strings
 
     def read_soft_object_property(self, from_array = False):
         if not from_array:
@@ -607,15 +628,24 @@ class UAssetSerializer:
         map_elements = {}
         for idx in range(elements_count):
             # map_key = self.read_fname()
-            map_key = self.read_data_as_type(key_type, from_array=True)
-            map_value = self.read_data_as_type(value_type, map_key, from_array=True) # TODO: Is `idx` needed here?
+            # During map mode they work the same as from_array
+            if key_type == "StructProperty":
+                raise NotImplementedError("Reached an unsupported behavior where a struct is used as a map key.")
+            # TODO: Store it the way Unreal does as list of pairs.
+            # eg: when the key is a struct, make it a dict with key and value as key names [{"key": {...}, "value": ...}, ...].
+            else:
+                map_key = self.read_data_as_type(key_type, from_array=True)
+            if value_type == "StructProperty":
+                map_value = self.read_struct_element()
+            else:
+                map_value = self.read_data_as_type(value_type, map_key, from_array=True) # TODO: Is `idx` needed here?
             map_elements[map_key] = map_value
-            try:
-                n = self.read_fname()
-                if n != "None":
-                    self.file_handle.seek(-8, 1)
-            except Exception:
-                continue
+            # try:
+            #     n = self.read_fname()
+            #     if n != "None":
+            #         self.file_handle.seek(-8, 1)
+            # except Exception:
+            #     continue
         # element_reference_id = self.read_int(4, signed=True) # Because this is object property so I should map it correctly # TODO: ObjectType neg unk is object reference index or something
         tell_diff = self.file_handle.tell() - cur_tell
         if tell_diff != map_size:
@@ -639,7 +669,7 @@ class UAssetSerializer:
     def read_data_as_type(self, value_type: str, element_name: Any = "", loop_count = 1, from_array=False): # Element_name is only here for some specific cases, since I couldnt figure it out
         int_match = self.INT_PROPERTY_RE.match(value_type)
         if value_type == "TextProperty":
-            value = self.read_text_property()
+            value = self.read_text_property(from_array)
         elif value_type == "EnumProperty":
             value = self.read_enum_property(from_array)
         elif value_type == "StructProperty":
