@@ -426,6 +426,8 @@ class UAssetSerializer:
                 print("Read object", key_name, "for a total of", len(current_dict), "elements!")
             return InventoryItems
         elif element_name == "mLootStruct":
+            # TODO: Untested
+            return object_reference_index
             object_super = self.read_fname()
             k, v = self.read_property_once() # Maybe wrong? Should be class I believe
             return {k:v}
@@ -457,6 +459,7 @@ class UAssetSerializer:
                 v[key] = value
             return v
         elif element_name == "mPreReqStruct":
+            return object_reference_index
             value = self.read_struct_inner_element()
             return value
         elif element_name == "DataTable":
@@ -598,7 +601,14 @@ class UAssetSerializer:
         if not has_super and (struct_type.endswith("Ptr") or "ScriptStruct" in value):
             script_reference = self.read_int(4, signed=True)
             script_data = self.read_struct_element(struct_size=struct_size) if script_reference != 0 else {}
-            dict.__setitem__(value, "ScriptStruct", script_data) # Replaces the reference, ChainDict would make a list
+            value.pop("ScriptStruct", None) # Replace the reference with what it points to
+            value["ScriptStruct"] = script_data
+
+        # Like the Ptr structs but without the int32 reference
+        for picked_entry in ("mLootStruct", "mPreReqStruct"):
+            if picked_entry in value:
+                value.pop(picked_entry)
+                value[picked_entry] = self.read_struct_element()
 
         return value
 
