@@ -15,3 +15,5 @@ backups
 *.zip
 *.rar
 *_old_.*
+main_unlocker.py
+src/combine_unlocker.py
