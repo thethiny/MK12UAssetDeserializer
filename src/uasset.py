@@ -350,9 +350,10 @@ class UAsset:
     def read_unk_table(self):
         size = self.header["UnkTableSize"]
         loc = self.header["UnkTableOffset"]
-        imports_count = int.from_bytes(self.read(4), "little")
-        for _ in range(imports_count):
-            yield UnkTableEntry(self.file_handle).read()
+        while self.file_handle.tell() - loc < size: # BP_Baraka_Skin001_A_Char has a 2nd list after the 1st and since I did not find a way to read them I will read until file size is done
+            imports_count = int.from_bytes(self.read(4), "little")
+            for _ in range(imports_count):
+                yield UnkTableEntry(self.file_handle).read()
         assert self.file_handle.tell() - loc == size # Make sure I read correctly
 
         if self.dump_raw_flag:
